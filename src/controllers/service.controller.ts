@@ -24,18 +24,21 @@ export const createService = async (req: Request, res: Response) => {
         throw new Error("No se encontro el estado inicial CREADO");
       }
 
+      const vehicle = await tx.vehicle.findUnique({
+        where: { id: req.body.vehicleId },
+      });
+
+      // clientId se toma del dueño actual del vehículo, nunca del body
       const createdService = await tx.service.create({
         data: {
           ...req.body,
+          clientId: vehicle?.clientId ?? null,
           createdOn: now,
           modifiedOn: now,
         },
       });
 
-      // Obtener vehículo y actualizar kilometraje si es necesario
-      const vehicle = await tx.vehicle.findUnique({
-        where: { id: createdService.vehicleId },
-      });
+      // Actualizar kilometraje del vehículo si es necesario
 
       if (vehicle) {
         const currentKilometers = parseFloat(vehicle.kilometers);
@@ -95,6 +98,7 @@ export const getServices = async (req: Request, res: Response) => {
       },
       include: {
         vehicle: true,
+        client: true,
         materials: {
           where: { isActive: true },
         },
