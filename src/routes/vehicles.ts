@@ -4,12 +4,17 @@ import {
   editVehicle,
   getVehicles,
   deleteVehicle,
+  assignVehicle,
+  unassignVehicle,
 } from "../controllers/vehicle.controller";
 import { validate } from "../middlewares/validate";
 import {
+  assignVehicleSchema,
   createVehicleSchema,
   deleteVehicleSchema,
   editVehicleSchema,
+  getVehicleSchema,
+  unassignVehicleSchema,
 } from "../validators/vehicle.validator";
 import { authenticate } from "../middlewares/auth.middleware";
 import { authorize } from "../middlewares/role.middleware";
@@ -26,23 +31,36 @@ const router = Router();
  *       - in: query
  *         name: id
  *         schema:
- *           type: number
+ *           type: integer
  *         description: ID del vehículo
  *       - in: query
  *         name: number
  *         schema:
  *           type: string
- *         description: Número de matrícula del vehículo
+ *         description: Número de matrícula del vehículo (igualdad exacta)
  *       - in: query
  *         name: clientId
  *         schema:
- *           type: number
+ *           type: integer
  *         description: ID del cliente
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Búsqueda parcial por patente (sin distinguir mayúsculas). Ordena por patente y devuelve hasta 20 resultados.
  *     responses:
  *       200:
- *         description: Lista de vehiculos activos
+ *         description: Lista de vehiculos activos (con client, que puede ser null)
+ *       400:
+ *         description: Error de validacion
  */
-router.get("/get", authenticate, authorize("ADMIN", "USER_OWNER"), getVehicles);
+router.get(
+  "/get",
+  authenticate,
+  authorize("ADMIN", "USER_OWNER"),
+  validate(getVehicleSchema, "query"),
+  getVehicles,
+);
 
 /**
  * @swagger
@@ -63,7 +81,6 @@ router.get("/get", authenticate, authorize("ADMIN", "USER_OWNER"), getVehicles);
  *               - year
  *               - engineCapacity
  *               - kilometers
- *               - clientId
  *             properties:
  *               number:
  *                 type: string
@@ -72,18 +89,21 @@ router.get("/get", authenticate, authorize("ADMIN", "USER_OWNER"), getVehicles);
  *               model:
  *                 type: string
  *               year:
- *                 type: number
+ *                 type: integer
  *               engineCapacity:
- *                 type: number
+ *                 type: string
  *               clientId:
- *                 type: number
+ *                 type: integer
+ *                 description: Opcional. Si se omite el vehículo queda sin cliente.
  *               kilometers:
- *                 type: number
+ *                 type: string
  *     responses:
  *       201:
  *         description: Vehiculo creado exitosamente
  *       400:
- *         description: Error de validacion
+ *         description: Error de validacion o patente duplicada ("La patente ya existe")
+ *       404:
+ *         description: Cliente no encontrado o inactivo
  *       500:
  *         description: Error al crear vehiculo
  */
@@ -99,7 +119,7 @@ router.post(
  * @swagger
  * /vehicles/edit:
  *   put:
- *     summary: Editar un vehiculo existente
+ *     summary: Editar un vehiculo existente (no modifica el cliente; usar assign/unassign)
  *     tags: [Vehicles]
  *     requestBody:
  *       required: true
@@ -115,7 +135,6 @@ router.post(
  *               - year
  *               - engineCapacity
  *               - kilometers
- *               - clientId
  *             properties:
  *               id:
  *                 type: number
@@ -126,18 +145,16 @@ router.post(
  *               model:
  *                 type: string
  *               year:
- *                 type: number
+ *                 type: integer
  *               engineCapacity:
- *                 type: number
+ *                 type: string
  *               kilometers:
- *                 type: number
- *               clientId:
- *                 type: number
+ *                 type: string
  *     responses:
  *       200:
  *         description: Vehiculo editado exitosamente
  *       400:
- *         description: Error de validacion
+ *         description: Error de validacion o patente duplicada ("La patente ya existe")
  *       404:
  *         description: Vehiculo no encontrado
  *       500:
@@ -151,6 +168,106 @@ router.put(
   editVehicle,
 );
 
+/**
+ * @swagger
+ * /vehicles/assign:
+ *   post:
+ *     summary: Asignar un vehiculo a un cliente (transfiere si ya tenia otro cliente)
+ *     tags: [Vehicles]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - vehicleId
+ *               - clientId
+ *             properties:
+ *               vehicleId:
+ *                 type: integer
+ *               clientId:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Vehiculo asignado (idempotente si ya pertenecia al cliente). Incluye client.
+ *       400:
+ *         description: Error de validacion
+ *       404:
+ *         description: Vehiculo o cliente no encontrado o inactivo
+ *       500:
+ *         description: Error al asignar vehiculo
+ */
+router.post(
+  "/assign",
+  authenticate,
+  authorize("ADMIN", "USER_OWNER"),
+  validate(assignVehicleSchema),
+  assignVehicle,
+);
+
+/**
+ * @swagger
+ * /vehicles/unassign:
+ *   post:
+ *     summary: Quitar el cliente de un vehiculo
+ *     tags: [Vehicles]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - vehicleId
+ *             properties:
+ *               vehicleId:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Vehiculo sin cliente (idempotente si ya estaba libre). client es null.
+ *       400:
+ *         description: Error de validacion
+ *       404:
+ *         description: Vehiculo no encontrado o inactivo
+ *       500:
+ *         description: Error al desasignar vehiculo
+ */
+router.post(
+  "/unassign",
+  authenticate,
+  authorize("ADMIN", "USER_OWNER"),
+  validate(unassignVehicleSchema),
+  unassignVehicle,
+);
+
+/**
+ * @swagger
+ * /vehicles/delete:
+ *   delete:
+ *     summary: Dar de baja un vehiculo (baja logica)
+ *     tags: [Vehicles]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - id
+ *             properties:
+ *               id:
+ *                 type: number
+ *     responses:
+ *       200:
+ *         description: Vehiculo dado de baja
+ *       400:
+ *         description: Error de validacion
+ *       404:
+ *         description: Vehiculo no encontrado
+ *       500:
+ *         description: Error al eliminar vehiculo
+ */
 router.delete(
   "/delete",
   authenticate,

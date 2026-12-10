@@ -22,11 +22,12 @@ model Client {
 
   // Relations
   vehicles Vehicle[]
+  services Service[]
 }
 
 model Vehicle {
   id             Int    @id @default(autoincrement())
-  number         String
+  number         String @unique
   brand          String
   model          String
   year           Int
@@ -39,11 +40,13 @@ model Vehicle {
   modifiedOn String  @default("")
 
   //Relations
-  clientId Int
-  client   Client @relation(fields: [clientId], references: [id])
+  clientId Int?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: Restrict)
 
   services     Service[]
   nextServices NextService[]
+
+  @@index([clientId])
 }
 
 model Service {
@@ -63,11 +66,16 @@ model Service {
   vehicleId Int
   vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
 
+  clientId Int?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
   materials                   Material[]
   labors                      Labor[]
   RelationServiceStateService RelationServiceStateService[]
   originatedNextServices      NextService[]                 @relation("NextServiceOrigin")
   realizedNextServices        NextService[]                 @relation("NextServiceRealized")
+
+  @@index([clientId])
 }
 
 model Material {
