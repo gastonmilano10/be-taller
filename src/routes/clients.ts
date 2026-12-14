@@ -65,7 +65,6 @@ router.get(
  *             type: object
  *             required:
  *               - name
- *               - surname
  *               - phone
  *             properties:
  *               name:
