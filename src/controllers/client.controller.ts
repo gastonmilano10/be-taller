@@ -3,8 +3,10 @@ import prisma from "../prisma";
 
 export const createClient = async (req: Request, res: Response) => {
   try {
+    // surname es String requerido en DB: sin apellido se guarda ""
+    const surname = req.body.surname ?? "";
     const existingClient = await prisma.client.findFirst({
-      where: { name: req.body.name, surname: req.body.surname, isActive: true },
+      where: { name: req.body.name, surname, isActive: true },
     });
 
     if (existingClient) {
@@ -19,6 +21,7 @@ export const createClient = async (req: Request, res: Response) => {
     const newClient = await prisma.client.create({
       data: {
         ...req.body,
+        surname,
         createdOn: now,
         modifiedOn: now,
       },
