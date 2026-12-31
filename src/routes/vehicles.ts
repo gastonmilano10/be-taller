@@ -6,6 +6,7 @@ import {
   deleteVehicle,
   assignVehicle,
   unassignVehicle,
+  reactivateVehicle,
 } from "../controllers/vehicle.controller";
 import { validate } from "../middlewares/validate";
 import {
@@ -14,6 +15,7 @@ import {
   deleteVehicleSchema,
   editVehicleSchema,
   getVehicleSchema,
+  reactivateVehicleSchema,
   unassignVehicleSchema,
 } from "../validators/vehicle.validator";
 import { authenticate } from "../middlewares/auth.middleware";
@@ -25,7 +27,7 @@ const router = Router();
  * @swagger
  * /vehicles/get:
  *   get:
- *     summary: Obtener todos los vehiculos activos
+ *     summary: Obtener los vehiculos (solo activos, salvo includeInactive=true)
  *     tags: [Vehicles]
  *     parameters:
  *       - in: query
@@ -48,9 +50,15 @@ const router = Router();
  *         schema:
  *           type: string
  *         description: Búsqueda parcial por patente (sin distinguir mayúsculas). Ordena por patente y devuelve hasta 20 resultados.
+ *       - in: query
+ *         name: includeInactive
+ *         schema:
+ *           type: string
+ *           enum: ["true", "false"]
+ *         description: Con "true" incluye los vehículos dados de baja (isActive false).
  *     responses:
  *       200:
- *         description: Lista de vehiculos activos (con client, que puede ser null)
+ *         description: Lista de vehiculos (con client, que puede ser null)
  *       400:
  *         description: Error de validacion
  */
@@ -94,14 +102,31 @@ router.get(
  *                 type: string
  *               clientId:
  *                 type: integer
- *                 description: Opcional. Si se omite el vehículo queda sin cliente.
+ *                 description: Opcional. Excluyente con client. Si se omiten ambos el vehículo queda sin cliente.
+ *               client:
+ *                 type: object
+ *                 description: Opcional. Cliente nuevo a crear junto con el vehículo. Excluyente con clientId.
+ *                 required:
+ *                   - name
+ *                   - phone
+ *                 properties:
+ *                   name:
+ *                     type: string
+ *                   surname:
+ *                     type: string
+ *                   phone:
+ *                     type: string
+ *                   address:
+ *                     type: string
+ *                   email:
+ *                     type: string
  *               kilometers:
  *                 type: string
  *     responses:
  *       201:
- *         description: Vehiculo creado exitosamente
+ *         description: Vehiculo creado exitosamente. Incluye client.
  *       400:
- *         description: Error de validacion o patente duplicada ("La patente ya existe")
+ *         description: Error de validacion (incluye clientId y client juntos), patente duplicada ("La patente ya existe") o cliente duplicado ("Ya existe un cliente con ese nombre y apellido")
  *       404:
  *         description: Cliente no encontrado o inactivo
  *       500:
@@ -274,6 +299,65 @@ router.delete(
   authorize("ADMIN", "USER_OWNER"),
   validate(deleteVehicleSchema),
   deleteVehicle,
+);
+
+/**
+ * @swagger
+ * /vehicles/reactivate:
+ *   post:
+ *     summary: Reactivar un vehiculo dado de baja y asignarle cliente (existente, nuevo o ninguno)
+ *     tags: [Vehicles]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - id
+ *             properties:
+ *               id:
+ *                 type: integer
+ *               clientId:
+ *                 type: integer
+ *                 description: Opcional. Excluyente con client. Si se omiten ambos el vehículo queda sin cliente.
+ *               client:
+ *                 type: object
+ *                 description: Opcional. Cliente nuevo a crear. Excluyente con clientId.
+ *                 required:
+ *                   - name
+ *                   - phone
+ *                 properties:
+ *                   name:
+ *                     type: string
+ *                   surname:
+ *                     type: string
+ *                   phone:
+ *                     type: string
+ *                   address:
+ *                     type: string
+ *                   email:
+ *                     type: string
+ *     responses:
+ *       200:
+ *         description: Vehiculo reactivado. Incluye client (puede ser null).
+ *       400:
+ *         description: Error de validacion, vehiculo ya activo ("El vehículo ya está activo") o cliente duplicado
+ *       401:
+ *         description: No autenticado
+ *       403:
+ *         description: Rol no permitido
+ *       404:
+ *         description: Vehiculo no encontrado, o cliente no encontrado o inactivo
+ *       500:
+ *         description: Error al reactivar vehiculo
+ */
+router.post(
+  "/reactivate",
+  authenticate,
+  authorize("ADMIN", "USER_OWNER"),
+  validate(reactivateVehicleSchema),
+  reactivateVehicle,
 );
 
 export default router;

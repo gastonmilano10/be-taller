@@ -1,13 +1,16 @@
 import { Request, Response } from "express";
 import prisma from "../prisma";
 
+// surname es String requerido en DB: sin apellido se guarda ""
+export const findActiveClientByName = (name: string, surname?: string) =>
+  prisma.client.findFirst({
+    where: { name, surname: surname ?? "", isActive: true },
+  });
+
 export const createClient = async (req: Request, res: Response) => {
   try {
-    // surname es String requerido en DB: sin apellido se guarda ""
     const surname = req.body.surname ?? "";
-    const existingClient = await prisma.client.findFirst({
-      where: { name: req.body.name, surname, isActive: true },
-    });
+    const existingClient = await findActiveClientByName(req.body.name, surname);
 
     if (existingClient) {
       res.status(400).json({

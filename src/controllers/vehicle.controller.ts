@@ -1,8 +1,13 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import prisma from "../prisma";
+import { createClientSchema } from "../validators/client.validator";
+import { getVehicleSchema } from "../validators/vehicle.validator";
+import { findActiveClientByName } from "./client.controller";
 
 const DUPLICATED_PLATE_ERROR = "La patente ya existe";
+const DUPLICATED_CLIENT_ERROR = "Ya existe un cliente con ese nombre y apellido";
 
 const normalizePlate = (value: string) => value.trim().toLowerCase();
 
@@ -10,9 +15,19 @@ const isUniqueConstraintError = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === "P2002";
 
+const newClientData = (
+  client: z.infer<typeof createClientSchema>,
+  now: string,
+) => ({
+  ...client,
+  surname: client.surname ?? "",
+  createdOn: now,
+  modifiedOn: now,
+});
+
 export const createVehicle = async (req: Request, res: Response) => {
   try {
-    const { clientId, ...vehicleData } = req.body;
+    const { clientId, client: newClient, ...vehicleData } = req.body;
     const number = normalizePlate(req.body.number);
 
     const existingVehicle = await prisma.vehicle.findFirst({
@@ -35,6 +50,14 @@ export const createVehicle = async (req: Request, res: Response) => {
       }
     }
 
+    if (
+      newClient &&
+      (await findActiveClientByName(newClient.name, newClient.surname))
+    ) {
+      res.status(400).json({ isError: true, error: DUPLICATED_CLIENT_ERROR });
+      return;
+    }
+
     const now = new Date().toISOString();
 
     const newVehicle = await prisma.vehicle.create({
@@ -42,9 +65,13 @@ export const createVehicle = async (req: Request, res: Response) => {
         ...vehicleData,
         number,
         ...(clientId !== undefined && { clientId }),
+        ...(newClient && {
+          client: { create: newClientData(newClient, now) },
+        }),
         createdOn: now,
         modifiedOn: now,
       },
+      include: { client: true },
     });
 
     res.status(201).json({ isError: false, data: newVehicle });
@@ -62,12 +89,14 @@ export const createVehicle = async (req: Request, res: Response) => {
 export const getVehicles = async (req: Request, res: Response) => {
   try {
     const { id, number, clientId, search } = req.query;
+    // Express 5: req.query se re-parsea en cada acceso, lo que asigna validate() se pierde
+    const { includeInactive } = getVehicleSchema.parse(req.query);
     const searchTerm = typeof search === "string" ? normalizePlate(search) : "";
     const hasSearch = searchTerm !== "";
 
     const vehicles = await prisma.vehicle.findMany({
       where: {
-        isActive: true,
+        ...(!includeInactive && { isActive: true }),
         ...(id && { id: Number(id) }),
         ...(number && { number: normalizePlate(String(number)) }),
         ...(clientId && { clientId: Number(clientId) }),
@@ -248,5 +277,69 @@ export const deleteVehicle = async (req: Request, res: Response) => {
     res
       .status(500)
       .json({ isError: true, error: "Error al eliminar vehiculo" });
+  }
+};
+
+export const reactivateVehicle = async (req: Request, res: Response) => {
+  try {
+    const { id, clientId, client: newClient } = req.body;
+
+    const existingVehicle = await prisma.vehicle.findFirst({
+      where: { id },
+    });
+
+    if (!existingVehicle) {
+      res.status(404).json({ isError: true, error: "Vehiculo no encontrado" });
+      return;
+    }
+
+    if (existingVehicle.isActive) {
+      res
+        .status(400)
+        .json({ isError: true, error: "El vehículo ya está activo" });
+      return;
+    }
+
+    if (clientId !== undefined) {
+      const client = await prisma.client.findFirst({
+        where: { id: clientId, isActive: true },
+      });
+
+      if (!client) {
+        res.status(404).json({ isError: true, error: "Cliente no encontrado" });
+        return;
+      }
+    }
+
+    if (
+      newClient &&
+      (await findActiveClientByName(newClient.name, newClient.surname))
+    ) {
+      res.status(400).json({ isError: true, error: DUPLICATED_CLIENT_ERROR });
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    const vehicleReactivated = await prisma.vehicle.update({
+      where: { id },
+      data: {
+        isActive: true,
+        modifiedOn: now,
+        client: newClient
+          ? { create: newClientData(newClient, now) }
+          : clientId !== undefined
+            ? { connect: { id: clientId } }
+            : { disconnect: true },
+      },
+      include: { client: true },
+    });
+
+    res.status(200).json({ isError: false, data: vehicleReactivated });
+  } catch (error) {
+    console.error("Error al reactivar vehiculo:", error);
+    res
+      .status(500)
+      .json({ isError: true, error: "Error al reactivar vehiculo" });
   }
 };

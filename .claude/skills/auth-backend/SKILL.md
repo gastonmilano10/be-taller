@@ -26,7 +26,7 @@ Esta skill resume cómo funciona la auth hoy y qué cuidar al cambiarla. Los val
 
 - No cambiar el nombre del claim `userId` sin revisar todos los accesos a `req.user` y a `decoded.userId`.
 - Si se agrega una ruta protegida, definir qué roles puede usarla. Considerar que hoy la autorización no filtra por dueño: no asumir que `USER_OWNER` solo ve sus datos.
-- Cualquier cambio de issuer, audience, TTL o rotación es un cambio de contrato: afecta `fe-taller` (NextAuth). Usar `cross-repo-contract` y OpenSpec en `fe-taller/openspec/`.
+- Cualquier cambio de issuer, audience, TTL o rotación es un cambio de contrato: afecta `fe-taller` (NextAuth). Usar `cross-repo-contract` y OpenSpec en ambos repos (`be-taller/openspec/` y `fe-taller/openspec/`).
 - Los rate limits de auth (`authLimiter`) aplican hoy también a refresh y me. Si se toca, aclararlo en el cambio.
 
 ## Bugs conocidos (no corregir sin pedido)
